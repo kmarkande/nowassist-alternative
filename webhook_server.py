@@ -213,7 +213,7 @@ async def on_incident(request: Request):
     full_note = summary + "\n\n" + triage
 
     # 3. Write back via Scripted REST API
-    write_url = f"{INSTANCE}/api/nemoclaw/summary"
+    write_url = f"{INSTANCE}/api/169136/nemoclaw/summary""
     payload = {"sys_id": sys_id, "summary": full_note, "table": "incident"}
     try:
         wr = requests.post(write_url, headers=headers, json=payload, timeout=20)
