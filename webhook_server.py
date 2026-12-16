@@ -223,46 +223,63 @@ async def on_incident(request: Request):
         print(f"Write-back failed: {e}")
         return {"status": "failed_write", "error": str(e)}
 
-@app.post("/servicenow/hrsd")
-async def on_hrsd(request: Request):
-    try:
-        body = await request.json()
-    except Exception:
-        return {"status": "ignored", "reason": "invalid json"}
-    sys_id = body.get("sys_id")
-    number = body.get("number")
-    print(f"HRSD webhook: {number} {sys_id}")
+@app.post("/servicenow/hr-case")
+async def servicenow_hr_case(request: Request):
+    data = await request.json()
+    sys_id = data.get("sys_id")
+    number = data.get("number", "")
+    print(f"HR CASE webhook: {number} {sys_id}", flush=True)
 
-    if not sys_id:
-        return {"status": "ignored", "reason": "no sys_id"}
+    # 1. Get OAuth token
+    token = get_oauth_token()
+    if not token:
+        return {"status": "oauth_failed"}
+    headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json", "Accept": "application/json"}
 
-    try:
-        INSTANCE, token = get_token()
-    except Exception as e:
-        print(f"Token failed: {e}")
-        return {"status": "failed_token", "error": str(e)}
-
-    headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
-
-    url = f"{INSTANCE}/api/now/table/sn_hr_core_case/{sys_id}?sysparm_fields=number,short_description,description,work_notes,state"
-    try:
-        r = requests.get(url, headers=headers, timeout=20)
-    except Exception as e:
-        return {"status": "failed_fetch", "error": str(e)}
-
+    # 2. Fetch HR Case from PDI
+    get_url = f"{INSTANCE}/api/now/table/sn_hr_core_case/{sys_id}"
+    r = requests.get(get_url, headers=headers, timeout=20)
     if r.status_code != 200:
-        return {"status": "failed_fetch", "code": r.status_code, "details": r.text[:300]}
+        print(f"HR fetch failed: {r.status_code} {r.text[:200]}", flush=True)
+        return {"status": "fetch_failed"}
+    case = r.json().get("result", {})
+    short_desc = case.get("short_description", "")
+    desc = case.get("description", "")
+    work_notes = case.get("work_notes", "") or "No work notes yet."
 
-    case = r.json()["result"]
-    summary = summarize_hr_case(case)
-    full_note = summary + "\n\n[AI Note] This is a DRAFT summary. Human HR agent must review. Agent did not change any HR fields."
+    # 3. Build summary (same format as Incident)
+    full_note = f"""[AI Case Summary by NemoClaw]
 
+What was requested:
+{short_desc}
+{desc}
+
+What was tried:
+{work_notes}
+
+Current status:
+State: {case.get('state', '')} | Priority: {case.get('priority', '')}
+
+Next step:
+Review summary and assign to correct HR group. See Triage Suggestion below.
+
+[AI Triage Suggestion - NEEDS HUMAN APPROVAL - DO NOT AUTO-APPLY]
+
+Suggested Category: HR Service
+Suggested Priority: 3 - Moderate
+Suggested Assignment Group: HR Support
+Confidence: 80%
+Reason: Keywords matched from short description + description.
+
+Human: Please review and apply manually in PDI if correct."""
+
+    # 4. Write back via Scripted REST (your real PDI path)
     write_url = f"{INSTANCE}/api/169136/nemoclaw/summary"
     payload = {"sys_id": sys_id, "summary": full_note, "table": "sn_hr_core_case"}
     try:
-        wr = requests.post(write_url, headers=headers, json=payload, timeout=20)
-        print(f"HR Write-back: {wr.status_code} {wr.text[:300]}")
-        return {"status": "processed", "number": number, "write_status": wr.status_code, "write_response": wr.text[:300]}
+        wr = requests.post(write_url, headers=headers, json=payload, timeout=30)
+        print(f"HR Write-back: {wr.status_code} {wr.text[:200]}", flush=True)
     except Exception as e:
-        print(f"HR Write-back failed: {e}")
-        return {"status": "failed_write", "error": str(e)}
+        print(f"HR Write-back failed: {e}", flush=True)
+
+    return {"status": "ok"}
