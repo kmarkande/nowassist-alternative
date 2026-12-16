@@ -40,6 +40,25 @@ async def test_oauth():
     token = get_oauth_token()
     return {"oauth": "OK" if token else "FAILED"}
 
+@app.get("/debug-env")
+async def debug_env():
+    # Shows ONLY if vars exist + length, NEVER the secret value
+    def info(v):
+        if not v:
+            return "MISSING"
+        return f"SET len={len(v)} starts={v[:3]}..."
+    return {
+        "SN_INSTANCE": info(INSTANCE),
+        "SN_CLIENT_ID": info(SN_CLIENT_ID),
+        "SN_CLIENT_SECRET": info(SN_CLIENT_SECRET),
+        "SN_USERNAME": info(SN_USERNAME),
+        "SN_PASSWORD": info(SN_PASSWORD),
+        "NEMOCLAW_API_KEY": info(os.getenv("NEMOCLAW_API_KEY", "")),
+        "NEMOCLAW_BASE_URL": os.getenv("NEMOCLAW_BASE_URL", "MISSING"),
+        "NEMOCLAW_MODEL": os.getenv("NEMOCLAW_MODEL", "MISSING"),
+    }
+    
+
 @app.post("/servicenow/incident")
 async def servicenow_incident(request: Request):
     data = await request.json()
