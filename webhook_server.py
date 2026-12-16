@@ -237,7 +237,7 @@ async def servicenow_hr_case(request: Request):
     headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json", "Accept": "application/json"}
 
     # 2. Fetch HR Case from PDI
-    get_url = f"{INSTANCE}/api/now/table/sn_hr_core_case/{sys_id}"
+    get_url = f"{INSTANCE}/api/now/table/sn_hr_core_case/{number}"
     r = requests.get(get_url, headers=headers, timeout=20)
     if r.status_code != 200:
         print(f"HR fetch failed: {r.status_code} {r.text[:200]}", flush=True)
