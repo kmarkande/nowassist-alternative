@@ -1,0 +1,23 @@
+{
+  "name": "nemoclaw-nowassist-alternative",
+  "version": "1.0.0",
+  "description": "NemoClaw alternative to NowAssist for ServiceNow ITSM + HRSD",
+  "agent": "nemoclaws.py",
+  "server": "webhook_server.py",
+  "model": "【entity-nvidia/nemotron-3.5-bolt-e4b¦canonical_name=NVIDIA】",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "functions": [
+    "incident_summarization",
+    "case_summarization",
+    "chat_summarization",
+    "resolution_notes_generation",
+    "incident_classification_assignment"
+  ],
+  "modules": ["ITSM", "HRSD"],
+  "safety": {
+    "auto_resolve": false,
+    "auto_close": false,
+    "guard_enabled": true,
+    "human_approval_required": true
+  }
+}
