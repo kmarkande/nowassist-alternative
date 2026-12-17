@@ -13,8 +13,8 @@ app = FastAPI()
 INSTANCE = os.getenv("SN_INSTANCE", "")  # e.g. https://dev310023.service-now.com
 SN_CLIENT_ID = os.getenv("SN_CLIENT_ID", "")
 SN_CLIENT_SECRET = os.getenv("SN_CLIENT_SECRET", "")
-SN_USERNAME = os.getenv("SN_USERNAME", "")  # agent.worker
-SN_PASSWORD = os.getenv("SN_PASSWORD", "")
+SN_USERNAME = os.getenv("SN_AGENT_USERNAME", "")  # agent.worker
+SN_PASSWORD = os.getenv("SN_AGENT_PASSWORD", "")
 
 def get_oauth_token():
     url = f"{INSTANCE}/oauth_token.do"
