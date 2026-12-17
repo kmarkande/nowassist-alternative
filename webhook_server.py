@@ -107,7 +107,7 @@ async def servicenow_incident(request: Request):
         state=str(inc.get("state", "")),
         priority=str(inc.get("priority", ""))
     )
-    full_note += f"\n\n[AI Chat Summary by NemoClaw]\n{chat_result.get('chat_summary','')}\nKey Issue: {chat_result.get('key_issue','')}\nPending: {chat_result.get('pending_question','')}\nSentiment: {chat_result.get('sentiment','')}"
+       full_note += f"\n\n[AI Chat Summary by NemoClaw]\n{chat_result.get('chat_summary','')}\nKey Issue: {chat_result.get('key_issue','')}\nPending: {chat_result.get('pending_question','')}\nSentiment: {chat_result.get('sentiment','')}"
 
     # 3. Write back via Scripted REST - Work Notes ONLY, no state change
     write_url = f"{INSTANCE}/api/169136/nemoclaw/summary"
