@@ -15,6 +15,9 @@ def mask_pii(text: str) -> str:
     """Guard: mask PII before sending to LLM."""
     if not text:
         return ""
+    # Strip ServiceNow inline link tags like {{IE_30000}}Zoom{{/IE_30000}} -> Zoom
+    text = re.sub(r'\{\{IE_\d+\}\}(.*?)\{\{/IE_\d+\}\}', r'\1', text)
+    text = re.sub(r'\{\{[^}]+\}\}', '', text)
     text = re.sub(r'[\w\.-]+@[\w\.-]+\.\w+', '[EMAIL]', text)
     text = re.sub(r'\b\d{10}\b', '[PHONE]', text)
     text = re.sub(r'\b\d{4}[\s-]?\d{4}[\s-]?\d{4}[\s-]?\d{4}\b', '[CARD]', text)
