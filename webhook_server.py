@@ -83,6 +83,21 @@ async def servicenow_incident(request: Request):
         return {"status": "fetch_failed"}
     inc = r.json().get("result", {})
 
+        # Fetch Chat / Journal history for Chat Summarization
+    chat_messages = []
+    try:
+        # sys_journal_field = Work Notes / Comments history
+        journal_url = f"{INSTANCE}/api/now/table/sys_journal_field?sysparm_query=element_id={sys_id}^ORDERBYDESCsys_created_on&sysparm_limit=20"
+        jr = requests.get(journal_url, headers=headers, timeout=20)
+        if jr.status_code == 200:
+            for entry in jr.json().get("result", []):
+                chat_messages.append({"user": entry.get("sys_created_by","User"), "text": entry.get("value","")})
+    except Exception as e:
+        print(f"Chat fetch failed: {e}", flush=True)
+
+    from nemoclaws import summarize_chat
+    chat_result = summarize_chat("incident", chat_messages)
+
     # 2. EXPLICIT NEMOCLAW CALL - NemoClaw finalises summary via LLM
     result = run_worker(
         table="incident",
@@ -92,7 +107,7 @@ async def servicenow_incident(request: Request):
         state=str(inc.get("state", "")),
         priority=str(inc.get("priority", ""))
     )
-    full_note = format_work_note("incident", result)
+    full_note += f"\n\n[AI Chat Summary by NemoClaw]\n{chat_result.get('chat_summary','')}\nKey Issue: {chat_result.get('key_issue','')}\nPending: {chat_result.get('pending_question','')}\nSentiment: {chat_result.get('sentiment','')}"
 
     # 3. Write back via Scripted REST - Work Notes ONLY, no state change
     write_url = f"{INSTANCE}/api/169136/nemoclaw/summary"
