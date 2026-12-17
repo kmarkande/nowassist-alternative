@@ -98,7 +98,7 @@ Finalise the summary and triage suggestion as JSON."""
             "suggested_priority": "3 - Moderate",
             "suggested_assignment_group": "Service Desk",
             "confidence": 60,
-            "reason": f"LLM unavailable ({str(e)[:80]}), used extractive fallback from actual description."
+            "reason": f"LLM unavailable ({str(e)[:500]}), used extractive fallback from actual description."
         }
     return result
 
