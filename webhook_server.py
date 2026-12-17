@@ -3,15 +3,15 @@
 import os
 import requests
 from fastapi import FastAPI, Request
-from nemoclaws import run_worker, guard_check, format_work_note
+from nemoclaws import run_worker, guard_check, format_work_note, summarize_chat
 
 app = FastAPI()
 
 INSTANCE = os.getenv("SN_INSTANCE", "")  # e.g. https://dev310023.service-now.com
 SN_CLIENT_ID = os.getenv("SN_CLIENT_ID", "")
 SN_CLIENT_SECRET = os.getenv("SN_CLIENT_SECRET", "")
-SN_USERNAME = os.getenv("SN_AGENT_USERNAME", "")  # agent.worker
-SN_PASSWORD = os.getenv("SN_AGENT_PASSWORD", "")
+SN_USERNAME = os.getenv("SN_USERNAME", "")  # agent.worker
+SN_PASSWORD = os.getenv("SN_PASSWORD", "")
 
 def get_oauth_token():
     url = f"{INSTANCE}/oauth_token.do"
@@ -30,6 +30,19 @@ def get_oauth_token():
 
 def get_headers(token):
     return {"Authorization": f"Bearer {token}", "Content-Type": "application/json", "Accept": "application/json"}
+
+def fetch_chat_messages(headers, sys_id):
+    """Fetch Work Notes / Journal history for Chat Summarization. Never crashes main flow."""
+    chat_messages = []
+    try:
+        journal_url = f"{INSTANCE}/api/now/table/sys_journal_field?sysparm_query=element_id={sys_id}^ORDERBYDESCsys_created_on&sysparm_limit=20"
+        jr = requests.get(journal_url, headers=headers, timeout=20)
+        if jr.status_code == 200:
+            for entry in jr.json().get("result", []):
+                chat_messages.append({"user": entry.get("sys_created_by", "User"), "text": entry.get("value", "")})
+    except Exception as e:
+        print(f"Chat fetch failed: {e}", flush=True)
+    return chat_messages
 
 @app.get("/")
 async def root():
@@ -57,7 +70,6 @@ async def debug_env():
         "NEMOCLAW_BASE_URL": os.getenv("NEMOCLAW_BASE_URL", "MISSING"),
         "NEMOCLAW_MODEL": os.getenv("NEMOCLAW_MODEL", "MISSING"),
     }
-    
 
 @app.post("/servicenow/incident")
 async def servicenow_incident(request: Request):
@@ -66,7 +78,6 @@ async def servicenow_incident(request: Request):
     number = data.get("number", "")
     print(f"INCIDENT webhook: {number} {sys_id}", flush=True)
 
-    # Guard: only summarize/suggest allowed
     if not guard_check("summarize"):
         return {"status": "blocked_by_guard"}
 
@@ -83,22 +94,7 @@ async def servicenow_incident(request: Request):
         return {"status": "fetch_failed"}
     inc = r.json().get("result", {})
 
-        # Fetch Chat / Journal history for Chat Summarization
-    chat_messages = []
-    try:
-        # sys_journal_field = Work Notes / Comments history
-        journal_url = f"{INSTANCE}/api/now/table/sys_journal_field?sysparm_query=element_id={sys_id}^ORDERBYDESCsys_created_on&sysparm_limit=20"
-        jr = requests.get(journal_url, headers=headers, timeout=20)
-        if jr.status_code == 200:
-            for entry in jr.json().get("result", []):
-                chat_messages.append({"user": entry.get("sys_created_by","User"), "text": entry.get("value","")})
-    except Exception as e:
-        print(f"Chat fetch failed: {e}", flush=True)
-
-    from nemoclaws import summarize_chat
-    chat_result = summarize_chat("incident", chat_messages)
-
-    # 2. EXPLICIT NEMOCLAW CALL - NemoClaw finalises summary via LLM
+    # 2. EXPLICIT NEMOCLAW CALL - NemoClaw finalises summary via Nemotron LLM
     result = run_worker(
         table="incident",
         short_desc=inc.get("short_description", ""),
@@ -107,9 +103,18 @@ async def servicenow_incident(request: Request):
         state=str(inc.get("state", "")),
         priority=str(inc.get("priority", ""))
     )
-    full_note += f"\n\n[AI Chat Summary by NemoClaw]\n{chat_result.get('chat_summary','')}\nKey Issue: {chat_result.get('key_issue','')}\nPending: {chat_result.get('pending_question','')}\nSentiment: {chat_result.get('sentiment','')}"
+    # FIX: full_note MUST be created BEFORE we append Chat to it
+    full_note = format_work_note("incident", result)
 
-    # 3. Write back via Scripted REST - Work Notes ONLY, no state change
+    # 3. Chat Summarization - AFTER full_note exists
+    try:
+        chat_messages = fetch_chat_messages(headers, sys_id)
+        chat_result = summarize_chat("incident", chat_messages)
+        full_note += f"\n\n[AI Chat Summary by NemoClaw]\n{chat_result.get('chat_summary','')}\nKey Issue: {chat_result.get('key_issue','')}\nPending: {chat_result.get('pending_question','')}\nSentiment: {chat_result.get('sentiment','')}"
+    except Exception as e:
+        print(f"Chat summary failed: {e}", flush=True)
+
+    # 4. Write back via Scripted REST - Work Notes ONLY, no state change
     write_url = f"{INSTANCE}/api/169136/nemoclaw/summary"
     payload = {"sys_id": sys_id, "summary": full_note, "table": "incident"}
     try:
@@ -152,9 +157,18 @@ async def servicenow_hr_case(request: Request):
         state=str(case.get("state", "")),
         priority=str(case.get("priority", ""))
     )
+    # FIX: full_note MUST be created BEFORE we append Chat to it
     full_note = format_work_note("sn_hr_core_case", result)
 
-    # 3. Write back via Scripted REST
+    # 3. Chat Summarization - AFTER full_note exists
+    try:
+        chat_messages = fetch_chat_messages(headers, sys_id)
+        chat_result = summarize_chat("sn_hr_core_case", chat_messages)
+        full_note += f"\n\n[AI Chat Summary by NemoClaw]\n{chat_result.get('chat_summary','')}\nKey Issue: {chat_result.get('key_issue','')}\nPending: {chat_result.get('pending_question','')}\nSentiment: {chat_result.get('sentiment','')}"
+    except Exception as e:
+        print(f"Chat summary failed: {e}", flush=True)
+
+    # 4. Write back via Scripted REST
     write_url = f"{INSTANCE}/api/169136/nemoclaw/summary"
     payload = {"sys_id": sys_id, "summary": full_note, "table": "sn_hr_core_case"}
     try:
