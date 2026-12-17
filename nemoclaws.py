@@ -128,6 +128,23 @@ Do not invent facts. Do not include PII."""
                   "key_issue": "", "user_tried": "", "pending_question": "", "sentiment": "Unknown"}
     return result
 
+def generate_resolution_notes(table: str, short_desc: str, desc: str, chat_messages: list) -> dict:
+    """NemoClaw Resolution Notes Generation - DRAFT ONLY, human approves."""
+    chat_text = "\n".join([f"{m.get('user','User')}: {mask_pii(m.get('text',''))}" for m in chat_messages[:30]])
+
+    system_prompt = """You are NemoClaw, a ServiceNow agent.
+Write professional Resolution Notes from the incident + chat.
+Return ONLY JSON: {"resolution_summary": "...", "root_cause": "...", "fix_applied": "...", "verification": "..."}
+Do not invent a fix that is not in the chat. If fix is unclear, say 'Fix not clearly documented - please confirm'. Do not include PII."""
+
+    user_prompt = f"Short: {short_desc}\nDescription: {desc}\nChat / Work Notes:\n{chat_text}\n\nGenerate Resolution Notes as JSON."
+
+    try:
+        result = _call_llm(system_prompt, user_prompt)
+    except Exception as e:
+        result = {"resolution_summary": f"LLM unavailable: {str(e)[:100]}", "root_cause": "", "fix_applied": "", "verification": ""}
+    return result
+
 def format_work_note(table: str, result: dict) -> str:
     """Format NemoClaw result as Work Note. Agent suggests, human applies."""
     title = "AI Incident Summary by NemoClaw" if table == "incident" else "AI Case Summary by NemoClaw"
