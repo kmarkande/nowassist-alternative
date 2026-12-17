@@ -52,6 +52,26 @@ def fetch_chat_messages(headers, sys_id):
         print(f"Chat fetch failed: {e}", flush=True)
     return chat_messages
 
+def fetch_va_messages(headers, sys_id):
+    """Fetch Virtual Agent chat from live_message. Returns [] if no VA chat."""
+    va_messages = []
+    try:
+        # live_message holds VA / Connect chats. context = Incident sys_id or Interaction sys_id
+        va_url = f"{INSTANCE}/api/now/table/live_message?sysparm_query=context={sys_id}^ORDERBYsys_created_on&sysparm_limit=50&sysparm_fields=sys_created_by,field_value,sys_created_on"
+        vr = requests.get(va_url, headers=headers, timeout=20)
+        if vr.status_code == 200:
+            for entry in vr.json().get("result", []):
+                text = entry.get("field_value", "") or ""
+                if not text.strip():
+                    continue
+                if "[AI " in text or "NemoClaw" in text:
+                    continue
+                va_messages.append({"user": entry.get("sys_created_by", "VA User"), "text": text})
+        print(f"VA fetch: found {len(va_messages)} VA messages", flush=True)
+    except Exception as e:
+        print(f"VA fetch failed: {e}", flush=True)
+    return va_messages
+
 @app.get("/")
 async def root():
     return {"status": "NemoClaw Agent running"}
@@ -113,6 +133,7 @@ async def servicenow_incident(request: Request):
     full_note = format_work_note("incident", result)
 
     # 3. Chat Summarization - fetch AFTER main summary
+        # 3. Chat Summarization - fetch AFTER main summary
     chat_messages = []
     try:
         chat_messages = fetch_chat_messages(headers, sys_id)
@@ -120,6 +141,16 @@ async def servicenow_incident(request: Request):
         full_note += f"\n\n[AI Chat Summary by NemoClaw]\n{chat_result.get('chat_summary','')}\nKey Issue: {chat_result.get('key_issue','')}\nPending: {chat_result.get('pending_question','')}\nSentiment: {chat_result.get('sentiment','')}"
     except Exception as e:
         print(f"Chat summary failed: {e}", flush=True)
+
+    # --- PASTE HERE - VA Chat Summarization ---
+    try:
+        va_messages = fetch_va_messages(headers, sys_id)
+        if len(va_messages) > 0:
+            va_result = summarize_chat("incident_va", va_messages)
+            full_note += f"\n\n[AI VA Chat Summary by NemoClaw]\n{va_result.get('chat_summary','')}\nKey Issue: {va_result.get('key_issue','')}\nPending: {va_result.get('pending_question','')}\nSentiment: {va_result.get('sentiment','')}"
+    except Exception as e:
+        print(f"VA summary failed: {e}", flush=True)
+    # --- END PASTE ---
 
     # 4. Resolution Notes Generation - DRAFT ONLY, ONLY if human set state to Resolved (6)
     # state: 1=New, 2=In Progress, 3=On Hold, 6=Resolved, 7=Closed
