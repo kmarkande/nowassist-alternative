@@ -102,6 +102,32 @@ Finalise the summary and triage suggestion as JSON."""
         }
     return result
 
+def summarize_chat(table: str, messages: list) -> dict:
+    """NemoClaw Chat Summarization - via Nemotron LLM."""
+    if not messages:
+        return {"chat_summary": "No chat messages yet."}
+
+    # Guard: mask PII
+    clean = []
+    for m in messages[:30]:  # last 30 messages only, to save tokens
+        clean.append(f"{m.get('user','User')}: {mask_pii(m.get('text',''))}")
+
+    chat_text = "\n".join(clean)
+
+    system_prompt = """You are NemoClaw, a ServiceNow agent.
+Summarize this support chat into 5 lines max.
+Return ONLY JSON: {"chat_summary": "...", "key_issue": "...", "user_tried": "...", "pending_question": "...", "sentiment": "Frustrated / Neutral / Satisfied"}
+Do not invent facts. Do not include PII."""
+
+    user_prompt = f"Chat thread:\n{chat_text}\n\nSummarize as JSON."
+
+    try:
+        result = _call_llm(system_prompt, user_prompt)
+    except Exception as e:
+        result = {"chat_summary": f"Chat has {len(messages)} messages. LLM unavailable: {str(e)[:100]}",
+                  "key_issue": "", "user_tried": "", "pending_question": "", "sentiment": "Unknown"}
+    return result
+
 def format_work_note(table: str, result: dict) -> str:
     """Format NemoClaw result as Work Note. Agent suggests, human applies."""
     title = "AI Incident Summary by NemoClaw" if table == "incident" else "AI Case Summary by NemoClaw"
@@ -129,28 +155,4 @@ Reason: {result.get('reason','')}
 
 Human: Please review and apply manually in PDI if correct."""
 
-def summarize_chat(table: str, messages: list) -> dict:
-    """NemoClaw Chat Summarization - via Nemotron LLM."""
-    if not messages:
-        return {"chat_summary": "No chat messages yet."}
 
-    # Guard: mask PII
-    clean = []
-    for m in messages[:30]:  # last 30 messages only, to save tokens
-        clean.append(f"{m.get('user','User')}: {mask_pii(m.get('text',''))}")
-
-    chat_text = "\n".join(clean)
-
-    system_prompt = """You are NemoClaw, a ServiceNow agent.
-Summarize this support chat into 5 lines max.
-Return ONLY JSON: {"chat_summary": "...", "key_issue": "...", "user_tried": "...", "pending_question": "...", "sentiment": "Frustrated / Neutral / Satisfied"}
-Do not invent facts. Do not include PII."""
-
-    user_prompt = f"Chat thread:\n{chat_text}\n\nSummarize as JSON."
-
-    try:
-        result = _call_llm(system_prompt, user_prompt)
-    except Exception as e:
-        result = {"chat_summary": f"Chat has {len(messages)} messages. LLM unavailable: {str(e)[:100]}",
-                  "key_issue": "", "user_tried": "", "pending_question": "", "sentiment": "Unknown"}
-    return result
