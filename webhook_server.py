@@ -229,3 +229,38 @@ async def servicenow_hr_case(request: Request):
         print(f"HR Write-back failed: {e}", flush=True)
 
     return {"status": "ok"}
+
+@app.post("/servicenow/va-chat")
+async def servicenow_va_chat(request: Request):
+    data = await request.json()
+    conv_sys_id = data.get("sys_id")  # Interaction / Conversation sys_id
+    number = data.get("number", "")
+    print(f"VA CHAT webhook: {number} {conv_sys_id}", flush=True)
+
+    if not guard_check("summarize"):
+        return {"status": "blocked_by_guard"}
+
+    token = get_oauth_token()
+    if not token:
+        return {"status": "oauth_failed"}
+    headers = get_headers(token)
+
+    # 1. Fetch VA messages for this conversation
+    va_messages = fetch_va_messages(headers, conv_sys_id)
+    if len(va_messages) == 0:
+        return {"status": "no_va_messages"}
+
+    # 2. NemoClaw summarizes VA chat (same function)
+    va_result = summarize_chat("va_standalone", va_messages)
+    va_note = f"[AI VA Chat Summary by NemoClaw]\n{va_result.get('chat_summary','')}\nKey Issue: {va_result.get('key_issue','')}\nPending: {va_result.get('pending_question','')}\nSentiment: {va_result.get('sentiment','')}"
+
+    # 3. Write back to Interaction Work Notes via Table API (no Scripted REST needed for Interaction)
+    write_url = f"{INSTANCE}/api/now/table/interaction/{conv_sys_id}"
+    payload = {"work_notes": va_note}
+    try:
+        wr = requests.patch(write_url, headers=headers, json=payload, timeout=30)
+        print(f"VA Write-back: {wr.status_code} {wr.text[:200]}", flush=True)
+    except Exception as e:
+        print(f"VA Write-back failed: {e}", flush=True)
+
+    return {"status": "ok"}
